@@ -2,23 +2,21 @@ import psycopg2
 import psycopg2.extras # Untuk mengubah hasil query menjadi dictionary
 import jwt # Untuk JSON Web Token
 import datetime
-import bcrypt # Untuk hashing password
+# TIDAK PERLU bcrypt, sesuai permintaan Yang Mulia
 from functools import wraps
 from flask import Flask, request, jsonify, g # g (global) untuk menyimpan info user
 
 app = Flask(__name__)
 
 # --- 👑 KONFIGURASI DATABASE YANG MULIA 👑 ---
-# (Kredensial ini diambil dari kode Yang Mulia)
 DB_HOST = "localhost"
 DB_PORT = "5432"
 DB_NAME = "dbd"
 DB_USER = "postgres"
-DB_PASS = "paswwordmaneh"
+DB_PASS = "KidzKidz123" # Sesuai kode terakhir Yang Mulia
 # -----------------------------------------------
 
 # --- 🔑 KONFIGURASI TOKEN 🔑 ---
-# Ganti ini dengan kunci rahasia yang sangat kuat
 app.config['SECRET_KEY'] = 'kunci-rahasia-kerajaan-yang-sangat-sulit-ditebak'
 # -----------------------------------------------
 
@@ -117,27 +115,19 @@ def check_region_permission(user, target_kode_kabupaten_kota):
         if not target_kode_kabupaten_kota:
             return False # Admin tidak bisa membuat data tanpa kode kabupaten/kota
             
-        conn, cursor = get_db_connection()
-        if conn is None:
-            return False # Gagal koneksi DB
-
+        # --- PERUBAHAN ---
+        # Cek region_kode dari token, BUKAN dari database baru
+        # Pastikan tipe datanya konsisten (keduanya string atau keduanya int)
         try:
-            cursor.execute(
-                "SELECT 1 FROM admin_region_permissions WHERE user_id = %s AND region_kode = %s",
-                (user['user_id'], int(target_kode_kabupaten_kota))
-            )
-            permission = cursor.fetchone()
-            return permission is not None # True jika ada, False jika tidak
-        except Exception as e:
-            print(f"Error cek wilayah: {e}")
-            return False
-        finally:
-            cursor.close()
-            conn.close()
+            # user['region_kode'] dari token (bisa jadi int)
+            # target_kode_kabupaten_kota dari JSON (bisa jadi int atau string)
+            return str(user.get('region_kode')) == str(target_kode_kabupaten_kota)
+        except Exception:
+            return False # Gagal membandingkan
             
     return False # Role lain (jika ada)
 
-# --- 🚀 ENDPOINT BARU: Login 🚀 ---
+# --- 🚀 ENDPOINT BARU: Login (TANPA HASHING, DENGAN REGION_KODE DI TOKEN) 🚀 ---
 @app.route('/login', methods=['POST'])
 def login():
     data = request.get_json()
@@ -152,6 +142,7 @@ def login():
         return jsonify({"error": "Koneksi database gagal"}), 500
 
     try:
+        # Pastikan kolom 'password_text' ada di tabel 'users'
         cursor.execute("SELECT * FROM users WHERE username = %s", (username,))
         user = cursor.fetchone()
 
@@ -159,16 +150,25 @@ def login():
             log_activity(user_id=None, action_type='LOGIN_FAIL', status='FAILURE', details=f"User tidak ditemukan: {username}")
             return jsonify({"error": "Username atau password salah"}), 401
 
-        # --- PERUBAHAN DI SINI ---
-        # Kita membandingkan teks biasa, BUKAN hash
+        # --- PERUBAHAN SESUAI TITAH YANG MULIA ---
         if password == user['password_text']:
-        # -------------------------
+            
+            # --- PENAMBAHAN LOGIKA REGION ---
+            # Ambil region_kode JIKA rolenya 'admin'
+            region_kode = None
+            if user['role'] == 'admin':
+                cursor.execute("SELECT region_kode FROM admin_region_permissions WHERE user_id = %s", (user['id'],))
+                region_data = cursor.fetchone()
+                if region_data:
+                    region_kode = region_data['region_kode'] # Ini adalah int
+            # ---------------------------------
             
             # Password benar! Buat token.
             token_payload = {
                 'user_id': user['id'],
                 'role': user['role'],
                 'username': user['username'],
+                'region_kode': region_kode, # <-- DISISIPKAN DI SINI
                 'exp': datetime.datetime.utcnow() + datetime.timedelta(hours=24) # Token berlaku 24 jam
             }
             token = jwt.encode(token_payload, app.config['SECRET_KEY'], algorithm="HS256")
@@ -179,6 +179,8 @@ def login():
             log_activity(user_id=user['id'], action_type='LOGIN_FAIL', status='FAILURE', details="Password salah")
             return jsonify({"error": "Username atau password salah"}), 401
             
+    except KeyError:
+        return jsonify({"error": "Kesalahan server: Kolom 'password_text' tidak ditemukan. Mohon jalankan perintah ALTER TABLE."}), 500
     except Exception as e:
         return jsonify({"error": str(e)}), 500
     finally:
@@ -239,6 +241,7 @@ def create_kasus():
     if not query_cols:
         return jsonify({"error": "Tidak ada data yang diberikan"}), 400
 
+    # RETURNING id digunakan untuk PostgreSQL agar mengembalikan id yang baru dibuat
     query = f"INSERT INTO kasus_dbd_jabar ({', '.join(query_cols)}) VALUES ({', '.join(query_values_placeholder)}) RETURNING id"
 
     conn, cursor = get_db_connection()
@@ -266,7 +269,7 @@ def create_kasus():
 @app.route('/kasus_dbd', methods=['GET'])
 def get_all_kasus():
     """Membaca semua data kasus (akses GUEST)."""
-    limit = request.args.get('limit', 100)
+    limit = request.args.get('limit', 10000) # Tingkatkan limit untuk dashboard
     
     conn, cursor = get_db_connection()
     if conn is None:
@@ -413,6 +416,6 @@ def delete_kasus(id):
 
 if __name__ == '__main__':
     # Yang Mulia perlu install library-library ini:
-    # pip install Flask psycopg2-binary PyJWT bcrypt
+    # pip install Flask psycopg2-binary PyJWT
     print("Menjalankan API Kasus DBD Jawa Barat (Dengan JWT + Roles)...")
     app.run(debug=True, port=5000)
