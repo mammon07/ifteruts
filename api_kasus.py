@@ -13,7 +13,7 @@ DB_HOST = "localhost"
 DB_PORT = "5432"
 DB_NAME = "dbd"
 DB_USER = "postgres"
-DB_PASS = "KidzKidz123" # Sesuai kode terakhir Yang Mulia
+DB_PASS = "pwdbmnh" # Sesuai kode terakhir Yang Mulia
 # -----------------------------------------------
 
 # --- 🔑 KONFIGURASI TOKEN 🔑 ---
